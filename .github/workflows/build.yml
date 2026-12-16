@@ -47,7 +47,7 @@ jobs:
               - Dockerfile
   code-coverage:
     name: Check Go Coverage Threshold
-    if: needs.changes.outputs.golang == 'true'
+    if: needs.changes.outputs.golang == 'true' || needs.changes.outputs.docker == 'true'
     needs: changes
     runs-on: ubuntu-latest
     permissions:
@@ -71,7 +71,7 @@ jobs:
           coverage-threshold: 45
   unit-test:
     name: Run Go Unit Tests
-    if: needs.changes.outputs.golang == 'true'
+    if: needs.changes.outputs.golang == 'true' || needs.changes.outputs.docker == 'true'
     needs: changes
     runs-on: ubuntu-latest
     permissions:
@@ -92,14 +92,14 @@ jobs:
           go test -json -v ./... 2>&1 | tee /tmp/gotest.log | gotestfmt
       - name: Upload test log
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !env.ACT }}
+        if: ${{ !env.ACT && always() }}
         with:
           name: test-log
           path: /tmp/gotest.log
           if-no-files-found: error
   gremlins-test:
     name: Run Go Mutation Tests
-    if: needs.changes.outputs.golang == 'true'
+    if: needs.changes.outputs.golang == 'true' || needs.changes.outputs.docker == 'true'
     needs: [changes, unit-test]
     runs-on: ubuntu-latest
     permissions:
@@ -128,85 +128,70 @@ jobs:
       attestations: write
       id-token: write
     needs: [code-coverage, unit-test, gremlins-test, changes]
+    timeout-minutes: 120
     if: |
       always() &&
       (
-        (
-          needs.changes.outputs.golang == 'true' &&
-          needs.code-coverage.result == 'success' &&
-          needs.unit-test.result == 'success' &&
-          needs.gremlins-test.result == 'success'
-        ) || needs.changes.outputs.docker == 'true'
-      )
+        needs.changes.outputs.golang == 'true' ||
+        needs.changes.outputs.docker == 'true'
+      ) &&
+      needs.code-coverage.result == 'success' &&
+      needs.unit-test.result == 'success' &&
+      needs.gremlins-test.result == 'success'
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
       - name: Build Docker image
         id: docker-build
+        timeout-minutes: 20
         run: |
-          set -o pipefail
-          docker build -t test . 2>&1 | tee docker-build.log
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if docker build -t test . 2>&1 | tee -a docker-build.log; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep 10
+          done
       - name: Run Docker container
         id: docker-run
+        timeout-minutes: 5
         run: |
-          set -o pipefail
-          docker run --rm test:latest --help 2>&1 | tee -a docker-build.log
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if docker run --rm test:latest --help 2>&1 | tee -a docker-build.log; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep 10
+          done
       - uses: actions/ai-inference@2c43c91ae16266ca159d311430343c67a5ffa222 # v3
         id: ai-docker-analysis
-        if: failure()
+        if: ${{ failure() && (steps.docker-build.outcome == 'failure' || steps.docker-run.outcome == 'failure') }}
+        continue-on-error: true
+        timeout-minutes: 5
         with:
           model: mistral-ai/Ministral-3B
           prompt-file: docker-build.log
-          system-prompt: |
-            You are a senior DevOps engineer specializing in Docker and CI container failures.
-
-            Task:
-            Analyze the provided Docker build or runtime failure logs and produce a complete, GitHub-ready issue description.
-
-            Requirements:
-            - Output MUST be valid Markdown.
-            - Use headings and code blocks.
-            - Do NOT reference CI URLs or external logs.
-            - Do NOT invent missing context.
-            - Base conclusions strictly on the provided log output.
-
-            Required Structure:
-
-            ## Summary
-            Brief technical description of what failed and whether it occurred during Build or Runtime.
-
-            ## Failure Details
-            - **Stage:** Build | Runtime
-            - **Failing instruction/command**
-            - **Relevant log excerpt:**
-              ```text
-              (key error lines only)
-              ```
-
-            ## Root Cause
-            Clear explanation derived only from the logs.
-            Reference the Dockerfile instruction or runtime command when visible.
-
-            ## Impact
-            State practical impact:
-            - Blocks image build?
-            - Prevents container startup?
-            - Breaks CI or deployment?
-            Clearly indicate severity.
-
-            ## Fix
-            Provide specific, actionable remediation steps.
-            Avoid vague advice.
-
-            Style:
-            Technical, concise, precise. No filler. No speculation.
-
-            Goal:
-            Produce a focused issue that enables a developer to fix the container failure without reviewing raw logs.
+          system-prompt-file: .github/prompts/docker-failure-analysis.txt
+      - uses: actions/ai-inference@2c43c91ae16266ca159d311430343c67a5ffa222 # v3
+        id: ai-docker-analysis-retry
+        if: ${{ steps.ai-docker-analysis.outcome == 'failure' }}
+        timeout-minutes: 5
+        with:
+          model: mistral-ai/Ministral-3B
+          prompt-file: docker-build.log
+          system-prompt-file: .github/prompts/docker-failure-analysis.txt
       - uses: jayqi/failed-build-issue-action@20c082d7b8ad9e32464211b83fe07b1175164335 # v1.4.0
-        if: failure()
+        if: ${{ failure() && (steps.docker-build.outcome == 'failure' || steps.docker-run.outcome == 'failure') }}
+        timeout-minutes: 5
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           title-template: "Docker build or runtime failure"
@@ -214,28 +199,56 @@ jobs:
           body-template: |
             The Docker build or container execution step has failed.
 
-            ${{ steps.ai-docker-analysis.outputs.response }}
+            ${{ steps.ai-docker-analysis.outputs.response || steps.ai-docker-analysis-retry.outputs.response }}
       - name: Log in to the Container registry
+        id: registry-login
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        continue-on-error: true
+        timeout-minutes: 5
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Retry Container registry login
+        id: registry-login-retry
+        if: ${{ steps.registry-login.outcome == 'failure' }}
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        timeout-minutes: 5
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Extract metadata (tags, labels) for Docker
         id: meta
+        if: ${{ !cancelled() && (steps.registry-login.outcome == 'success' || steps.registry-login-retry.outcome == 'success') }}
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        timeout-minutes: 5
         with:
           images: ghcr.io/${{ github.repository }}
       - name: Build and push Docker image
         id: push
+        if: ${{ !cancelled() && steps.meta.outcome == 'success' }}
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        continue-on-error: true
+        timeout-minutes: 15
+        with:
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+      - name: Retry Docker image build and push
+        id: push-retry
+        if: ${{ steps.push.outcome == 'failure' }}
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        timeout-minutes: 15
         with:
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
       - name: Generate artifact attestation
+        if: ${{ !cancelled() && (steps.push.outcome == 'success' || steps.push-retry.outcome == 'success') }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        timeout-minutes: 5
         with:
           subject-name: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME}}
-          subject-digest: ${{ steps.push.outputs.digest }}
+          subject-digest: ${{ steps.push.outputs.digest || steps.push-retry.outputs.digest }}
           push-to-registry: true
