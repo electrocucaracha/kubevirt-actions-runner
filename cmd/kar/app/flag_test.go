@@ -40,10 +40,7 @@ func TestInitializeConfig_SkipsChangedFlags(t *testing.T) {
 		t.Fatalf("failed to set flag: %v", err)
 	}
 
-	err = initializeConfig(cmd)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	initializeConfig(cmd)
 
 	if got := cmd.Flags().Lookup("teststr").Value.String(); got != "from-cli" {
 		t.Fatalf("expected flag to remain %q, got %q", "from-cli", got)
@@ -59,10 +56,7 @@ func TestInitializeConfig_SkipsUnsetEnvVars(t *testing.T) {
 	cmd.Use = testCommandUse
 	cmd.Flags().String("testunset", "default", "test string flag")
 
-	err := initializeConfig(cmd)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	initializeConfig(cmd)
 
 	if got := cmd.Flags().Lookup("testunset").Value.String(); got != "default" {
 		t.Fatalf("expected flag to remain default, got %q", got)
@@ -83,10 +77,7 @@ func TestInitializeConfig_AppliesUnsetEnvVars(t *testing.T) {
 	cmd.Use = testCommandUse
 	cmd.Flags().String("testfromenv", "default", "test string flag")
 
-	err := initializeConfig(cmd)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	initializeConfig(cmd)
 
 	if got := cmd.Flags().Lookup("testfromenv").Value.String(); got != "value-from-env" {
 		t.Fatalf("expected flag to be set from environment variable, got %q", got)
@@ -104,10 +95,7 @@ func TestInitializeConfig_InvalidEnvVarValueIsIgnored(t *testing.T) {
 	cmd.Use = testCommandUse
 	cmd.Flags().Bool("testboolflag", false, "test bool flag")
 
-	err := initializeConfig(cmd)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	initializeConfig(cmd)
 
 	if got := cmd.Flags().Lookup("testboolflag").Value.String(); got != "false" {
 		t.Fatalf("expected flag to remain at its previous value %q, got %q", "false", got)

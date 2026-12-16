@@ -32,7 +32,8 @@ func NewRootCommand(ctx context.Context, runner runner.Runner, opts Opts) *cobra
 		Use:   "kar",
 		Short: "Tool that creates a GitHub Self-Host runner with Kubevirt Virtual Machine Instance",
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
-			return initializeConfig(cmd)
+			initializeConfig(cmd)
+			return nil
 		},
 		RunE: func(_ *cobra.Command, _ []string) error {
 			return run(ctx, runner, opts)

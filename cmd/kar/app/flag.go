@@ -37,7 +37,7 @@ func installFlags(flags *pflag.FlagSet, cmdOptions *Opts) {
 		"The opaque JIT runner config.")
 }
 
-func initializeConfig(cmd *cobra.Command) error {
+func initializeConfig(cmd *cobra.Command) {
 	// Load environment variables into flags if not already set.
 	cmd.Flags().VisitAll(func(flag *pflag.Flag) {
 		if flag.Changed {
@@ -50,6 +50,4 @@ func initializeConfig(cmd *cobra.Command) error {
 			_ = cmd.Flags().Set(flag.Name, val)
 		}
 	})
-
-	return nil
 }
