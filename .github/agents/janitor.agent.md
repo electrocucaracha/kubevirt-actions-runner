@@ -3,6 +3,9 @@ description: "Perform janitorial tasks on any codebase including cleanup, simpli
 name: "Universal Janitor"
 tools:
   [
+    "read",
+    "edit",
+    "execute",
     vscode/extensions,
     vscode/getProjectSetupInfo,
     vscode/installExtension,
