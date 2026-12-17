@@ -235,6 +235,7 @@ jobs:
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+      # jscpd:ignore-start
       - name: Retry Docker image build and push
         id: push-retry
         if: ${{ steps.push.outcome == 'failure' }}
@@ -244,6 +245,7 @@ jobs:
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+      # jscpd:ignore-end
       - name: Generate artifact attestation
         if: ${{ !cancelled() && (steps.push.outcome == 'success' || steps.push-retry.outcome == 'success') }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2

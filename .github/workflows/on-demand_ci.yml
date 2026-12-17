@@ -50,13 +50,15 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Run shell script checker
-        uses: luizm/action-sh-checker@883217215b11c1fabbf00eb1a9a041f62d74c744 # v0.10.0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SHFMT_OPTS: -i 4 -s
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          sh_checker_shellcheck_disable: true
+          go-version: "^1.27"
+          cache: false
+      - name: Install shfmt
+        run: go install mvdan.cc/sh/v3/cmd/shfmt@v3.15.0
+      - name: Check shell script formatting
+        run: shfmt -d -s -i 4 .
   functional-test:
     name: Run Functional Tests on Self-Hosted Runner
     needs: check-scripts-format
